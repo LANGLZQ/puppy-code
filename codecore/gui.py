@@ -7,6 +7,8 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 from .core import Workspace, LLMConfig, save_config, VERSION
 from .team import Team, format_run
+from .harness import GUIDELINES, EndpointBook, SessionStore, guideline_prompt
+from .minimal import analyze_workspace, format_report
 
 THEMES = {
     "light": {"bg": "#f4f8f5", "surface": "#ffffff", "text": "#22332a",
@@ -270,6 +272,62 @@ def build_app(root, ws=None):
     ttk.Entry(row, textvariable=model, width=20).pack(side="left")
     ttk.Button(row, text="保存配置", command=do_config).pack(side="left", padx=4)
     ttk.Label(g4, text="例：Ollama http://localhost:11434/v1 · LM Studio http://localhost:1234/v1").pack(anchor="w")
+
+    # 分组五：多会话 / 极简审查 / 准则库（v1.3）
+    session_title = tk.StringVar()
+    def do_session_new():
+        title = session_title.get().strip() or "未命名会话"
+        try:
+            s = SessionStore(state["ws"]).create(
+                title, guidelines=["简洁优先", "极简阶梯", "安全确认"])
+            state["session_id"] = s.id
+            show(f"已新建会话 {s.id}「{s.title}」（默认注入简洁/极简/安全准则）\n"
+                 "用 CLI session-add-file 加上下文、session-ask 在会话内提问，"
+                 "或点「会话列表」看全部。")
+            set_status(f"当前会话 {s.id}")
+        except Exception as e:
+            messagebox.showerror("新建会话失败", str(e))
+    def do_session_list():
+        store = SessionStore(state["ws"])
+        rows = []
+        for s in store.list():
+            m = store.context_manifest(s.id)
+            rows.append(f"{s.id}「{s.title}」消息{len(s.messages)} "
+                        f"上下文{len(s.context_files)}文件 "
+                        f"token估算{m['total_tokens_est']}")
+        show("\n".join(rows) or "暂无会话，先在上方填标题新建。")
+        set_status("会话列表（token 为估算）")
+    def do_minimal():
+        set_status("极简审查中…")
+        def work():
+            try:
+                text = format_report(analyze_workspace(state["ws"]))
+                root.after(0, lambda: (show(text), set_status("极简审查完成（只建议不自动改）")))
+            except Exception as e:
+                root.after(0, lambda: messagebox.showerror("审查失败", str(e)))
+        threading.Thread(target=work, daemon=True).start()
+    def do_endpoint_test():
+        set_status("测试端点中…")
+        def work():
+            try:
+                r = EndpointBook().test()
+                root.after(0, lambda: (show(f"端点可用：{r['base_url']}\n"
+                                            f"/models 返回：{', '.join(r['models'][:20]) or '（空）'}"),
+                                       set_status("端点测试通过")))
+            except Exception as e:
+                root.after(0, lambda: (messagebox.showerror("端点不可用", str(e)),
+                                       set_status("端点测试失败（已诚实报错）")))
+        threading.Thread(target=work, daemon=True).start()
+    g5 = ttk.LabelFrame(right, text="多会话 / 极简审查 / 准则库（v1.3）"); g5.pack(fill="x", pady=3)
+    row = ttk.Frame(g5); row.pack(fill="x", pady=3)
+    ttk.Label(row, text="会话", width=6).pack(side="left")
+    ttk.Entry(row, textvariable=session_title).pack(side="left", fill="x", expand=True)
+    for text, fn in [("新建会话", do_session_new), ("会话列表", do_session_list),
+                     ("极简审查", do_minimal),
+                     ("准则库", lambda: show("中文编码准则库（自写）：\n"
+                                             + guideline_prompt())),
+                     ("测试端点", do_endpoint_test)]:
+        ttk.Button(row, text=text, command=fn).pack(side="left", padx=4)
 
     refresh()
     return {"root": root, "state": state, "tree_box": tree_box, "out": out, "status": status,

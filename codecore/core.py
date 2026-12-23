@@ -13,7 +13,7 @@ from collections import Counter
 from dataclasses import dataclass, field, asdict
 from pathlib import Path
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 IGNORE_DIRS = {".git", "__pycache__", "node_modules", ".venv", "venv", "dist", "build",
                ".idea", ".vscode", ".puppy-code", ".pytest_cache", "target", ".next"}
 TEXT_EXTS = {".py", ".js", ".ts", ".tsx", ".jsx", ".java", ".c", ".h", ".cpp", ".hpp", ".cs",
@@ -481,10 +481,10 @@ class Workspace:
     def check_command(self, cmd):
         if any(t in cmd for t in DANGEROUS):
             raise SandboxError("命令含 shell 元字符（; & | > < ` $() 等），已拒绝")
-        parts = shlex.split(cmd)
+        parts = [p.strip('"').strip("'") for p in shlex.split(cmd, posix=False)]
         if not parts:
             raise ValueError("空命令")
-        prog = Path(parts[0]).name.lower().removesuffix(".exe")
+        prog = parts[0].replace("\\", "/").rstrip("/").split("/")[-1].lower().removesuffix(".exe")
         if prog not in ALLOWED_CMDS:
             raise SandboxError(f"程序不在白名单：{prog}（允许：{', '.join(sorted(ALLOWED_CMDS))}）")
         allowed_sub = ALLOWED_CMDS[prog]

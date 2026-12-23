@@ -2,6 +2,8 @@
 import argparse, sys
 from .core import Workspace, LLMConfig, load_config, save_config, NeedConfirm, SandboxError, VERSION
 from .team import Team, format_run, review_proposal
+from .harness import GUIDELINES, EndpointBook, SessionStore, ToolHarness, guideline_prompt
+from .minimal import analyze_workspace, format_report
 
 
 def _ws(args):
@@ -73,6 +75,40 @@ def main(argv=None):
     s.add_argument("id"); s.add_argument("path", nargs="?", default="")
     s = sub.add_parser("team-review", help="审查角色：检查某提案 diff 风险")
     s.add_argument("id")
+    # v1.3：多会话 / 工具 harness / 极简审查 / 准则库 / 端点档案
+    s = sub.add_parser("session-new", help="新建编码会话（多会话并存）")
+    s.add_argument("title"); s.add_argument("--file", action="append", default=[])
+    s.add_argument("--guidelines", default="", help="逗号分隔准则名，见 guidelines 命令")
+    s.add_argument("--endpoint", default="", help="端点档案名（会话内切模型）")
+    sub.add_parser("session-list", help="列出全部会话")
+    s = sub.add_parser("session-show", help="看会话上下文清单与 token 估算"); s.add_argument("id")
+    s = sub.add_parser("session-add-file", help="给会话加上下文文件")
+    s.add_argument("id"); s.add_argument("path")
+    s = sub.add_parser("session-ask", help="在会话内提问（记录消息；无端点离线明说）")
+    s.add_argument("id"); s.add_argument("question")
+    s = sub.add_parser("session-export", help="导出会话 JSON（不含密钥）")
+    s.add_argument("id"); s.add_argument("path", nargs="?", default="")
+    s = sub.add_parser("session-import", help="从导出 JSON 恢复会话"); s.add_argument("path")
+    s = sub.add_parser("session-delete", help="删除会话（需确认）")
+    s.add_argument("id"); s.add_argument("--yes", action="store_true")
+    sub.add_parser("tools", help="列出 harness 工具注册表（风险分级）")
+    s = sub.add_parser("tool", help="经 harness 调工具（命令类须 --yes 且过白名单）")
+    s.add_argument("name"); s.add_argument("--args", default="{}", help="JSON 参数")
+    s.add_argument("--yes", action="store_true"); s.add_argument("--session", default="")
+    sub.add_parser("tool-log", help="工具执行日志（含量拒绝记录）")
+    s = sub.add_parser("minimal", help="极简审查：复杂度/重复/过度抽象精简报告")
+    s.add_argument("--path", action="append", default=[], help="只审指定文件，可多次")
+    s = sub.add_parser("guidelines", help="中文编码准则库（可注入提示词）")
+    s.add_argument("--names", default="", help="逗号分隔，只打印选中的")
+    s = sub.add_parser("endpoint", help="多模型端点档案 list/add/use/test/remove")
+    s.add_argument("action", choices=["list", "add", "use", "test", "remove"])
+    s.add_argument("name", nargs="?", default="")
+    s.add_argument("--base-url", default=""); s.add_argument("--model", default="")
+    s.add_argument("--api-key", default=""); s.add_argument("--yes", action="store_true")
+    sub.add_parser("terminal", help="终端助手模式：只读默认/斜杠命令/确认才执行（v1.3）")
+    sub.add_parser("context", help="项目上下文：git状态/文件树/语言统计（v1.3）")
+    s = sub.add_parser("suggest", help="自然语言→命令建议（--yes 确认后才执行）")
+    s.add_argument("text"); s.add_argument("--yes", action="store_true")
     args = p.parse_args(argv)
     try:
         if args.cmd == "gui":
@@ -210,6 +246,106 @@ def main(argv=None):
             chosen = ws.apply_batch(args.ids, confirmed=True)
             print("✅ 已批量写入：" + ", ".join(x.path for x in chosen)
                   + "（整批检查点已存，undo 整批回滚）")
+        elif args.cmd == "terminal":
+            from .terminal import run_repl
+            return run_repl(str(ws.root))
+        elif args.cmd == "context":
+            from .terminal import collect_context, format_context
+            print(format_context(collect_context(ws)))
+        elif args.cmd == "suggest":
+            from .terminal import TerminalAssistant
+            a = TerminalAssistant(str(ws.root))
+            print(a.handle("/run " + args.text, confirm=args.yes))
+        elif args.cmd == "session-new":
+            names = [x.strip() for x in args.guidelines.split(",") if x.strip()]
+            s = SessionStore(ws).create(args.title, args.file, names, args.endpoint)
+            print(f"会话 {s.id} 「{s.title}」上下文 {len(s.context_files)} 文件"
+                  f" 准则 {','.join(s.guidelines) or '无'}")
+        elif args.cmd == "session-list":
+            rows = SessionStore(ws).list()
+            print("\n".join(f"{s.id} 「{s.title}」消息{len(s.messages)} "
+                            f"上下文{len(s.context_files)}文件"
+                            + (f" 端点:{s.endpoint}" if s.endpoint else "")
+                            for s in rows) or "暂无会话（session-new 新建）")
+        elif args.cmd == "session-show":
+            m = SessionStore(ws).context_manifest(args.id)
+            print(f"会话 {m['session']}「{m['title']}」消息 {m['messages']} 条"
+                  f"（token 估算 {m['messages_tokens_est']}）"
+                  f" 准则 {','.join(m['guidelines']) or '无'}"
+                  f"（{m['guidelines_tokens_est']}）")
+            for f in m["files"]:
+                print(f"  {f['path']} {'%d字 token估算%d' % (f['chars'], f['tokens_est']) if f['exists'] else '（已不存在）'}")
+            print(f"总 token 估算 {m['total_tokens_est']}。{m['note']}")
+        elif args.cmd == "session-add-file":
+            s = SessionStore(ws).add_context(args.id, args.path)
+            print(f"已加入上下文：{args.path}（共 {len(s.context_files)} 文件）")
+        elif args.cmd == "session-ask":
+            text, is_model = SessionStore(ws).ask(args.id, args.question, EndpointBook())
+            print(("[模型回答]\n" if is_model else "") + text)
+        elif args.cmd == "session-export":
+            out = SessionStore(ws).export(args.id, args.path or None)
+            print(f"已导出：{out}" if args.path else out)
+        elif args.cmd == "session-import":
+            s, dropped = SessionStore(ws).import_session(args.path)
+            print(f"已恢复会话 {s.id}「{s.title}」"
+                  + (f"；越界上下文已丢弃：{', '.join(dropped)}" if dropped else ""))
+        elif args.cmd == "session-delete":
+            if not _confirm(args, f"删除会话 {args.id}"):
+                return 2
+            SessionStore(ws).delete(args.id, confirmed=True)
+            print(f"已删除会话 {args.id}")
+        elif args.cmd == "tools":
+            for t in ToolHarness(ws).list_tools():
+                print(f"{t['name']} [{t['risk']}] {t['desc']}")
+        elif args.cmd == "tool":
+            import json as _json
+            try:
+                tool_args = _json.loads(args.args)
+            except ValueError as e:
+                print(f"--args 不是合法 JSON：{e}"); return 1
+            out = ToolHarness(ws, args.session).execute(
+                args.name, tool_args, confirmed=args.yes)
+            print(_json.dumps(out, ensure_ascii=False, indent=2, default=str))
+        elif args.cmd == "tool-log":
+            rows = ToolHarness(ws).tool_log()
+            print("\n".join(f"{r['t']} {r['tool']} [{r['status']}] {r['ms']}ms"
+                            for r in rows) or "暂无工具执行记录")
+        elif args.cmd == "minimal":
+            print(format_report(analyze_workspace(ws, args.path or None)))
+        elif args.cmd == "guidelines":
+            names = [x.strip() for x in args.names.split(",") if x.strip()] or None
+            print("中文编码准则库（自写，可用 session-new --guidelines 注入提示词）：")
+            print(guideline_prompt(names))
+            if not names:
+                print("可选：" + "、".join(GUIDELINES))
+        elif args.cmd == "endpoint":
+            book = EndpointBook()
+            if args.action == "list":
+                rows = book.list()
+                print("\n".join(f"{'* ' if r['active'] else '  '}{r['name']} "
+                                f"{r['base_url']} 模型:{r['model']} key:{r['api_key']}"
+                                for r in rows) or "暂无端点档案（endpoint add 名字 --base-url ... --model ...）")
+            elif args.action == "add":
+                if not args.name:
+                    print("用法：endpoint add 名字 --base-url URL --model 模型 [--api-key KEY]")
+                    return 1
+                book.add(args.name, args.base_url, args.model, args.api_key)
+                print(f"已保存端点档案 {args.name}（key 不回显；endpoint use {args.name} 启用）")
+            elif args.action == "use":
+                cfg = book.use(args.name)
+                ws.config = cfg
+                print(f"已切换到 {args.name}：{cfg.base_url} 模型 {cfg.model}")
+            elif args.action == "test":
+                r = book.test(args.name or None)
+                print(f"端点可用：{r['base_url']}，/models 返回 {len(r['models'])} 个模型"
+                      + (f"（{', '.join(r['models'][:10])}）" if r["models"] else "")
+                      + ("" if r["model_available"] is None else
+                         f"；当前模型 {r['model']} {'在列表中' if r['model_available'] else '不在列表中，请核对'}"))
+            elif args.action == "remove":
+                if not _confirm(args, f"删除端点档案 {args.name}"):
+                    return 2
+                book.remove(args.name, confirmed=True)
+                print(f"已删除端点档案 {args.name}")
         elif args.cmd == "history":
             rows = ws.history()
             print("\n".join(f"{r['t']} [{r['kind']}] {r['detail']}" for r in rows) or "暂无会话记录")
