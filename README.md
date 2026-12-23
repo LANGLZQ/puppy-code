@@ -33,6 +33,12 @@ python puppy_code.py --root ./myproj team-review <提案id>   # 审查 diff 风�
 python puppy_code.py --root ./myproj rules --full          # 项目规则 AGENTS.md 等
 python puppy_code.py --root ./myproj repo-map --focus greet  # 仓库地图（引用热度）
 python puppy_code.py --root ./myproj apply-batch <id1> <id2> --yes  # 多文件批量确认
+python puppy_code.py --root ./myproj session-new "改 greet" --file app.py --guidelines 简洁优先,极简阶梯
+python puppy_code.py --root ./myproj session-list / session-show <id>  # 上下文清单+token估算
+python puppy_code.py --root ./myproj minimal          # 极简审查精简报告
+python puppy_code.py --root ./myproj guidelines       # 中文编码准则库
+python puppy_code.py endpoint add 本地 --base-url http://localhost:11434/v1 --model qwen2.5-coder
+python puppy_code.py endpoint use 本地 && python puppy_code.py endpoint test 本地
 ```
 
 ## 智能体团队模式（v1.1）
@@ -85,3 +91,23 @@ python puppy_code.py config show   # key 只显示掩码
 无断点续跑、无 LSP/补全、命令白名单偏保守（故意的）、
 GUI 未真机验证（Xvfb 冒烟通过）。
 详见 RESEARCH.md「没做什么」与 CHANGELOG 路线。
+
+## 终端助手模式（v1.3 D组）
+```bash
+python puppy_code.py --root ./myproj terminal   # 交互：只读默认，/help 看斜杠命令
+python puppy_code.py --root ./myproj context    # git 状态/文件树/语言统计
+python puppy_code.py --root ./myproj suggest "跑测试"        # 只建议不执行
+python puppy_code.py --root ./myproj suggest "跑测试" --yes  # 确认后白名单执行
+```
+自然语言（跑测试/git 状态/搜索 X…）→命令建议，逐条确认才跑；删除/推送/安装等高风险意图直接拦截。
+诚实标注：离线规则映射不是大模型；只读默认+白名单不是 OS 级沙箱。
+
+## 多会话 / 工具 harness / 极简审查（v1.3 C组）
+多会话并存（每会话独立上下文文件清单、消息、准则、端点档案），`session-show`
+看每文件字数与 token 估算（估算非精确分词），可导出/恢复 JSON（不含密钥）。
+工具 harness 统一入口：读类直接执行、写类只生成提案、命令类白名单+危险样式
+拒绝+必须 `--yes` 确认+超时，每次调用（含被拒绝）记入 `.puppy-code/tool-log.jsonl`。
+`minimal` 极简审查查复杂度/重复/过度抽象并给精简建议与评分，只建议不自动改删，
+「疑似」项可能误报需人工确认。准则库 6 条自写中文准则可注入会话提示词。
+端点档案可存多个 OpenAI 兼容端点随时切换，`endpoint test` 真请求 `/models`
+验证、连不上诚实报错。诚实短板：无多轮自主工具循环、无 LSP、无上下文自动压缩。

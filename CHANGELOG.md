@@ -1,5 +1,28 @@
 # 更新日志
 
+## v1.3.0 C组追加（2026-12-23：harness/多会话/极简审查/准则库/端点档案）
+调研 DeepSeek Harness/karpathy-skills/ponytail/claw-code/opencode/T3 Code
+共 6 家（见 RESEARCH v1.3 C组追加），只学机制、代码与准则文案全自写，纯标准库。
+- 新增 codecore/harness.py：多会话管理（新建/列表/上下文文件清单/token 估算/
+  导出恢复/删除确认，导出不含密钥、导入剥离密钥且越界上下文丢弃报告）、
+  会话内提问（准则+项目规则+上下文注入，失败诚实报错）、工具调用 harness
+  （注册表+read/propose/command 风险分级，写仍只生成提案，命令白名单+危险
+  样式拒绝+必须确认+超时，执行日志 tool-log.jsonl 含拒绝记录）、
+  中文编码准则库 6 条（先想后写/简洁优先/极简阶梯/外科手术/目标可验证/
+  安全确认，可注入提示词）、多端点档案（add/list/use/test/remove，key 掩码、
+  use 同步现有配置、test 真请求 /models 失败诚实报错）。
+- 新增 codecore/minimal.py：极简审查（Python ast：长函数/多参数/深嵌套/多分支/
+  薄包装/单方法类/未用导入/裸 except；通用：重复块/疑似死代码/长文件/长行/
+  TODO）+ 精简评分与优先行动建议，只建议绝不自动改删。
+- CLI 新增 session-*/tools/tool/tool-log/minimal/guidelines/endpoint；
+  GUI 新增「多会话/极简审查/准则库」分组（新建/列表/审查/准则/测试端点）。
+- 测试新增 23 个（tests/test_v13.py）。
+
+## v1.3.0 D组追加（2026-12-23：终端助手模式）
+- 新增独立模块 codecore/terminal.py：项目上下文收集（git 分支/脏文件/最近提交、文件树、语言统计、项目规则）；自然语言→命令建议（规则映射，删除/推送/安装等高风险意图直接拦截不生成命令）；确认才执行且仍走白名单；会话历史 jsonl（可检索）；斜杠命令 /help /context /tree /git /search /plan /suggest /run /history /mode /exit；沙箱式只读默认（write 模式需 --yes 切换，写类意图只读下拒绝执行）。
+- CLI：terminal（交互 REPL）/ context / suggest "<需求>" [--yes]。测试新增 12 个。
+- 诚实标注：建议是离线规则非大模型理解；非 OS 级沙箱（无 Seatbelt/Docker）。
+
 ## v1.2.0（2026-12-22 晚上轮）
 项目规则 + 仓库地图 + 多文件批量提案。调研 AGENTS.md 开放标准/Cursor/
 Copilot/Cline/Aider repo map/Claude Code/Codex/OpenCode 等（见 RESEARCH

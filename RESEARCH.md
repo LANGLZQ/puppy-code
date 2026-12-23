@@ -61,3 +61,24 @@ OpenHands/Kilo/goose）+ 上下文文件专题（AGENTS.md 开放标准、output
 | Aider repo map（tree-sitter+PageRank+token 预算） | 预算内结构图省上下文 → repo_map 符号+跨文件引用计数排序、focus 加权、字数预算 | 非 tree-sitter/PageRank，诚实标注近似；无语义索引 |
 | Cursor 多文件编辑逐个 Accept/Reject、Claude Code 检查点 | 多文件改动整批审、整批回滚 → apply-batch 整批校验/检查点/undo，任一过期整批拒绝 | 无行级部分接受、无工作树隔离（路线 v1.3+） |
 | Cline/OpenCode Plan/Act、BYOK 本地模型 | 确认制与本地优先不变，批量也不绕过 --yes | 无 MCP/插件市场（故意先核心闭环） |
+
+## v1.3.0 D组追加调研：终端助手（2026-12-23）
+来源：browser.search 网络+GitHub，只学机制自写，纯标准库。
+| 软件 | 抽什么优点 → 实现了什么 |
+|---|---|
+| Gemini CLI（google-gemini/gemini-cli，Apache-2.0） | 终端 REPL+斜杠命令（/help /memory /stats…）、approval 模式、sandbox、会话恢复 → terminal REPL、/help/context/search/history/mode、只读默认+逐条确认、会话历史 jsonl |
+| Claude Code / Muse | plan 只读模式、权限分级、项目上下文文件 → readonly/write 模式、collect_context（git/文件树/规则） |
+| Aider / OpenCode | 终端内 /命令、repo 上下文 → /tree /git /plan、自然语言→命令建议 |
+没做什么为什么：真大模型终端对话（无端点不假装，离线规则映射明说）；OS 级沙箱 Seatbelt/Docker/gVisor（跨平台纯标准库做不到，白名单+确认+只读默认替代并明说）；MCP/扩展市场、IDE 集成、yolo 自动批准（故意不做，确认制优先）；语音/多模态输入（超出本轮）。
+
+## v1.3.0 C组追加调研：harness / 多会话 / 极简审查（2026-12-23）
+来源：browser.search 广搜 6 家（网络+GitHub 页面）。只学机制/思想，
+代码与中文文案全自写，不复制任何原文（含准则文本），纯标准库。
+| 同类 | 抽什么优点 → 本项目落地 | 没做什么 |
+|---|---|---|
+| DeepSeek Harness（DSH，MIT 开发者预览；Agent=模型+Harness，工具注册表、执行前审批、追加式会话日志、fail-closed 沙箱、标准/极简等运行模式） | harness 分层：工具注册表+风险分级+统一执行入口、每次调用（含拒绝）追加记日志、沙箱不过直接拒绝 → codecore/harness.py ToolHarness + tool-log.jsonl | 插件运行时（Cordis 式全插件化）、OS 级沙箱（Landlock 等）、多轮自主工具循环未做（仍一问一答+提案） |
+| karpathy-skills（multica-ai/andrej-karpathy-skills，MIT；四准则：先想后写/简洁优先/外科手术/目标可验证，单文件 CLAUDE.md+技能+Cursor 规则） | 准则可注入提示词且短小可执行 → 自写中文准则库 GUIDELINES（6 条，含安全确认），session-new --guidelines 注入系统提示 | 不复制其原文；无技能市场/插件安装机制 |
+| ponytail（dietrichgebert/ponytail，MIT；YAGNI 阶梯：不需要→复用→标准库→原生→已装依赖→一行→最小实现；lite/full/ultra 分级；不砍校验/安全） | 极简阶梯写进准则库；把「查过度工程」做成可运行审查 → codecore/minimal.py（复杂度/重复/薄包装/单方法类/未用导入/疑似死代码+精简建议+评分） | 无强度分级模式；审查为规则引擎非语义，疑似项需人工确认（报告明示） |
+| claw-code（ultraworkers/claw-code，Rust 终端编码 Agent；三级权限 read-only/workspace-write/danger-full-access、会话/上下文压缩、40+ 工具、doctor 自检。注：其源流与专有代码有关，只学通用机制、绝不抄代码/提示词） | 权限分级思想 → 工具风险分级 read/propose/command，command 必须确认、危险样式直接拒绝；会话持久化 | 不提供 danger-full-access 档（故意，确认制优先）；无上下文自动压缩（只给 token 估算清单） |
+| opencode（anomalyco/opencode，MIT；终端 TUI、75+ 提供商+任意 OpenAI 兼容端点、Build/Plan 双模式、LSP 诊断回喂、多会话并行） | 多端点档案切换（endpoint add/use/test，use 同步现有配置）、多会话并存、会话内切端点 | 无 LSP（纯标准库做不好，宁缺毋滥）、无 TUI/客户端-服务端架构、无 MCP |
+| T3 Code（pingdotgg/t3code，MIT；多 Agent 统一界面、thread 列表、每 thread 权限模式与模型切换、token/用量可见、审批流） | thread=会话：多会话列表、上下文文件清单、token 估算可见、会话导出/恢复、GUI 会话入口 | 无多 Agent 编排/远程手机审批/worktree 隔离；用量为估算非真实计费数据 |
