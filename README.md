@@ -37,6 +37,9 @@ python puppy_code.py --root ./myproj session-new "改 greet" --file app.py --gui
 python puppy_code.py --root ./myproj session-list / session-show <id>  # 上下文清单+token估算
 python puppy_code.py --root ./myproj minimal          # 极简审查精简报告
 python puppy_code.py --root ./myproj guidelines       # 中文编码准则库
+python puppy_code.py --root ./myproj impact greet     # 影响面：直接+间接引用/相关测试/风险
+python puppy_code.py --root ./myproj doctor           # 健康检查（只读，fail 退出码1）
+python puppy_code.py --root ./myproj secrets          # 密钥扫描（只报位置+掩码）
 python puppy_code.py endpoint add 本地 --base-url http://localhost:11434/v1 --model qwen2.5-coder
 python puppy_code.py endpoint use 本地 && python puppy_code.py endpoint test 本地
 ```
@@ -111,3 +114,29 @@ python puppy_code.py --root ./myproj suggest "跑测试" --yes  # 确认后白�
 「疑似」项可能误报需人工确认。准则库 6 条自写中文准则可注入会话提示词。
 端点档案可存多个 OpenAI 兼容端点随时切换，`endpoint test` 真请求 `/models`
 验证、连不上诚实报错。诚实短板：无多轮自主工具循环、无 LSP、无上下文自动压缩。
+
+## Doctor 与验证反馈环（E5 本轮）
+`python puppy_code.py --root . doctor-e5`（避让并发 doctor）（只读自检）；`python puppy_code.py --root . verify --changed app.py`（只看受影响测试计划），加 `--yes` 才真跑并给出失败摘录供修复回喂。启发式定位为近似，非覆盖率分析。
+
+## 改前体检：影响面 / doctor / 密钥扫描（v1.4）
+`impact <符号或文件>` 改之前先看波及范围：定义处、直接/导入引用、经引用
+文件符号的二跳间接引用、相关测试与风险等级（文本引用近似：同名多报、
+动态调用漏报，报告里明说）。`doctor` 只读自检环境/索引/git/忽略覆盖/
+项目规则/端点（掩码）/过期提案/密钥/测试入口并给修复建议；与 E5 的
+`doctor-e5`（语法自检）+ `verify`（受影响测试验证环）分工并存。
+`secrets` 扫疑似硬编码密钥，只报位置与掩码预览、完整密钥不显示，`.env`
+只报存在与是否被忽略覆盖（不读内容），会话/工具日志一并扫。
+索引与文件树尊重根目录 `.gitignore`/`.puppyignore`；敏感文件
+（`.env*`/私钥/`credentials*`/`.ssh` 等）不索引、不发给模型、不经工具读。
+诚实短板：影响面非调用图（无 tree-sitter/LSP）、密钥扫描为规则版非全覆盖、
+忽略规则只读根目录两文件且为子集语义。
+
+## 交接 / 上下文包 / SPEC / 回滚预览（助手四本轮，不升版）
+```bash
+python puppy_code.py --root . handoff                 # 交接报告（只读）
+python puppy_code.py --root . context-pack greet --budget 6000  # 预算内上下文包
+python puppy_code.py --root . spec "给 greet 加校验" --propose  # SPEC 脚手架（只生成提案）
+python puppy_code.py --root . rewind                  # 回滚预览（只读，undo --yes 才真回滚）
+```
+相关性为命中计数近似（非语义检索），SPEC 为离线规则脚手架（非模型生成），
+token 为估算；敏感文件不进上下文包。详见 RESEARCH.md 助手四节。

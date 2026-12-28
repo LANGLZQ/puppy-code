@@ -1,5 +1,26 @@
 # 更新日志
 
+## v1.4.0（2026-12-23 晚轮：影响面/doctor/密钥扫描/忽略与敏感文件防护）
+广搜 30+ 家（网络横评+GitHub+国内三强，见 RESEARCH v1.4 追加），只学机制
+自写，纯标准库，无广告无会员。同期助手五 E5 的 doctor-e5/verify 保留并存，
+本轮 doctor 与之分工（E5 查语法/验证环，本轮查忽略/端点/提案/密钥）。
+- 新增 codecore/insight.py：impact 影响面（符号/文件→定义处、直接引用、
+  导入引用、经引用文件符号的二跳间接引用、相关测试、风险等级、验证建议，
+  文本近似明说同名多报/动态漏报）；doctor 健康检查（环境/索引/git/忽略
+  覆盖/项目规则/端点掩码/待确认与过期提案/密钥/测试入口，ok/warn/fail+
+  修复建议，只读不联网，fail 时退出码 1）；secrets 密钥扫描（sk-/AKIA/
+  GitHub/Slack token/私钥头/带密码连接串/硬编码赋值，只报位置+掩码，
+  .env 只报存在与忽略覆盖不读内容，会话/工具日志一并扫，高风险退出码 1）。
+- 索引/文件树尊重根目录 .gitignore + .puppyignore（注释/!取反/目录//锚定/
+  */** 子集，嵌套 .gitignore 不读明说）；敏感文件（.env*/私钥/credentials*/
+  .ssh 等）不索引、不进 ask/会话上下文、不经 harness 工具读，旧会话与导入
+  会话里的敏感上下文拦截/丢弃并报告（用户本人 read 直读不受限）。
+- CLI 新增 impact/doctor/secrets；GUI 新增「改前体检」分组。
+- 细节修复：非法正则友好报错（原 traceback）、无变化提案拒绝生成、
+  python -m pip/ensurepip/venv 拒绝（安装请用户自己终端执行）、
+  空文件行数计 0（原计 1）、本项目 .gitignore 补 .env。
+- 测试新增 13 个（tests/test_v14.py）。
+
 ## v1.3.0 C组追加（2026-12-23：harness/多会话/极简审查/准则库/端点档案）
 调研 DeepSeek Harness/karpathy-skills/ponytail/claw-code/opencode/T3 Code
 共 6 家（见 RESEARCH v1.3 C组追加），只学机制、代码与准则文案全自写，纯标准库。
@@ -75,3 +96,17 @@ LangGraph 共 7 家（见 RESEARCH.md v1.1 追加），只学优点自写，纯�
 - 会话记录（.puppy-code/session.jsonl）、CLI 全命令、中文 GUI（文件树/搜索/问答/
   提案 diff/确认写入/回滚/白名单命令/端点配置，状态栏明示离线或模型模式）
 
+
+## 本轮优化（2026-12-23 助手五 E5，不升版本号）
+- 新增独立模块 codecore/verify_e5.py：doctor 只读自检（python/git/规则文件/测试/ast 语法/疑似密钥只报位置且排除测试夹具/大文件）、impacted_tests 受影响测试启发式定位、verification_plan 只读计划、run_verification 确认后真跑 unittest 并摘录失败行供回喂；CLI doctor-e5/verify（doctor 已有并发实现故避让改名）（未 --yes 只看计划）。
+- 诚实标注：启发式近似非覆盖率、非 LSP、不自动改代码；无广告无捆绑；调研见 RESEARCH.md E5 节。
+
+## 本轮优化（2026-12-23 助手四，不升版本号）
+- 新增独立模块 codecore/flow_a4.py：handoff 交接报告（git 只读核对/待确认
+  提案/最近活动/下一步清单）、context-pack 上下文打包（预算内相关性排序，
+  规则+仓库地图+命中片段，敏感文件不进包，省略清单+token 估算）、
+  spec SPEC 脚手架（目标→可能涉及文件→验收清单，--propose 只生成提案
+  不落盘）、rewind 回滚预览（只读看 undo 会恢复什么，含备份缺失警告）。
+  CLI 新增 handoff/context-pack/spec/rewind；全部只读，确认制与危险命令
+  白名单拦截不放松。调研见 RESEARCH.md 助手四节。
+- 测试新增 10 个（tests/test_flow_a4.py）。

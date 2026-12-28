@@ -82,3 +82,56 @@ OpenHands/Kilo/goose）+ 上下文文件专题（AGENTS.md 开放标准、output
 | claw-code（ultraworkers/claw-code，Rust 终端编码 Agent；三级权限 read-only/workspace-write/danger-full-access、会话/上下文压缩、40+ 工具、doctor 自检。注：其源流与专有代码有关，只学通用机制、绝不抄代码/提示词） | 权限分级思想 → 工具风险分级 read/propose/command，command 必须确认、危险样式直接拒绝；会话持久化 | 不提供 danger-full-access 档（故意，确认制优先）；无上下文自动压缩（只给 token 估算清单） |
 | opencode（anomalyco/opencode，MIT；终端 TUI、75+ 提供商+任意 OpenAI 兼容端点、Build/Plan 双模式、LSP 诊断回喂、多会话并行） | 多端点档案切换（endpoint add/use/test，use 同步现有配置）、多会话并存、会话内切端点 | 无 LSP（纯标准库做不好，宁缺毋滥）、无 TUI/客户端-服务端架构、无 MCP |
 | T3 Code（pingdotgg/t3code，MIT；多 Agent 统一界面、thread 列表、每 thread 权限模式与模型切换、token/用量可见、审批流） | thread=会话：多会话列表、上下文文件清单、token 估算可见、会话导出/恢复、GUI 会话入口 | 无多 Agent 编排/远程手机审批/worktree 隔离；用量为估算非真实计费数据 |
+
+## 本轮调研（助手五 E5，2026-12-23 晚轮：doctor+验证反馈环，不升版本）
+来源：browser.search 网络横评+GitHub 公开资料，只学机制自写，纯标准库。
+| 软件 | 抽什么优点 → 实现了什么 |
+|---|---|
+| Claude Code | 子智能体/hooks/skills/权限规则已有近似 → 本轮补验证环。没做：hooks 市场/云端 |
+| Muse | OS 沙箱/工作树/并行环境 → 保持确认制+白名单。没做：OS 沙箱/工作树隔离 |
+| Cursor / Copilot | 编辑器内 diff 逐行接受、云端 issue→PR、CodeQL/密钥扫描 → doctor 疑似密钥只报位置。没做：云端 PR/真 CodeQL |
+| OpenCode | LSP 诊断回喂、编辑后格式化、plan 只读 → 失败摘录 feedback_for_model 回喂。没做：LSP（纯标准库做不好） |
+| Cline / Kilo Code | 每步审批、Plan/Act、检查点 → verify 未 --yes 只看计划。没做：IDE 集成 |
+| Aider | repo map 已有；lint/test 自动反馈环 → 受影响测试定位+确认后真跑 unittest+失败摘录。没做：自动改代码重试/自动 commit |
+| Goose / Roo Code / Continue | MCP 扩展、编排子任务、混合检索（后两者已停更/只读，横评提醒）→ 不追停更项目。没做：MCP 市场/向量检索 |
+| OpenHands / SWE-agent | 沙箱运行、定位→编辑→测试→重试流水线 → verification_plan 显式计划。没做：Docker 沙箱/自主重试 |
+| Gemini CLI / Crush / T3 Code（横评提及） | 终端模式/切模型/多会话已有近似 → 本轮不重复 |
+落地：codecore/verify_e5.py + CLI doctor/verify。
+诚实短板：受影响测试为文件名/引用启发式近似非覆盖率；语法检查非 LSP/类型检查；不自动修复。
+
+## v1.4.0 追加调研：影响面 / doctor / 密钥与忽略防护（2026-12-23 晚轮）
+来源：browser.search 真实广搜 7 组（2026 编程智能体横评、GitHub 开源
+智能体榜、上下文/索引/diff/检查点专题、国内三强、Zed/Kilo/Roo/Continue
+与 doctor、blast radius 影响面、密钥进日志/secret scanning 专题）。
+只学机制、代码全自写，纯标准库，无广告/会员/遥测。
+逐家列举（搜了谁 → 抽什么 → 本轮落地/没做）：
+| 同类 | 抽的优点 → 落地 | 没做什么 |
+|---|---|---|
+| Claude Code / Muse | 权限分级、计划模式、检查点、hooks/skills、OS 沙箱 → 确认制不变，本轮补改前体检 | hooks 市场、云端并行沙箱、OS 沙箱（明说替代边界） |
+| Cursor（现 Grok Build）/ Windsurf（现 Devin Desktop）/ Copilot / Antigravity / Kiro / Zed | 编辑器内 diff 逐个审、@codebase 索引、Bugbot 审查、.cursorignore 式忽略 → .gitignore/.puppyignore 尊重 + 影响面先审后改 | Tab 补全、云端 agent、IDE 本体 |
+| OpenCode / Cline / Kilo Code / Roo Code / Continue / goose / Gemini CLI / Pi / Qwen Code / Kimi Code / Mistral Vibe / mini-swe-agent | 开源 BYOK/本地模型、Plan/Act、每步审批、MCP → 本地端点与确认制不变 | MCP 市场、向量检索、停更项目不追 |
+| Aider / OpenHands / Hermes Agent | repo map、lint/test 反馈环、沙箱确认策略、持久记忆 → E5 verify 已落地，本轮影响面给相关测试建议 | 自动 commit、Docker 沙箱、自主重试修复 |
+| Trae / Qoder CN（原通义灵码）/ CodeBuddy / 文心快码 / CodeGeeX | 中文体验、Repo Wiki、单测 Agent、跨会话记忆、离线选项 → 中文报告+离线确定性分析 | 云端 credits/账号体系、设计稿转代码、生态绑定 |
+| Open Context Engine / KlaatAI | 本地索引、审批时 blast-radius 风险、上下文可见、检查点回退 → impact 直接+间接引用+风险等级 | AST 代码图/向量/BM25 引擎（纯标准库做不好，明说文本近似） |
+| impact-rs（GitHub） | 改前确定性波及分析：直接/间接调用者、相关测试、宁可多报同名并标注、无模型本地跑 → impact 二跳近似+同名多报明说 | tree-sitter 精确调用图、API/DB 触点、MCP 服务 |
+| ai-harness-doctor / claw-code doctor / dario doctor | 一条命令健康报告、规则漂移审计、可粘贴自检 → doctor ok/warn/fail+修复建议 | 自动合并规则文件、联网自检 |
+| leakferret / 密钥进聊天日志研究（Backslash/GitGuardian 等） | 扫密钥只报掩码、尊重 gitignore、日志是泄漏源、真泄漏先轮换 → secrets 掩码报告+.env 覆盖检查+日志扫描+敏感文件不进模型 | 联网验证密钥真伪、自动改写代码、扫 git 历史 |
+落地：codecore/insight.py（impact/doctor/secrets）+ core 忽略规则与敏感
+文件防护 + CLI/GUI 入口。诚实短板见 README v1.4 节。
+
+## 本轮调研（助手四，2026-12-23 晚轮：交接/上下文包/SPEC/回滚预览，不升版）
+来源：browser.search 真实广搜 4 组（2026 CLI 编程智能体横评、GitHub 开源
+智能体现状、国产六强对比、worktree/上下文压缩/会话恢复专题）。只学机制、
+代码全自写，纯标准库，无广告/会员/遥测。逐家列举（搜了谁→抽什么→落地/没做）：
+| 同类 | 抽的优点 → 本轮落地 | 没做什么 |
+|---|---|---|
+| Claude Code / Muse | /rewind 检查点、plan 只读、会话恢复、worktree 隔离、上下文压缩 → rewind 回滚预览（先看 diff 再 undo）、handoff 交接报告 | OS 沙箱、worktree 并行写、自动压缩（只给 token 估算） |
+| OpenCode / Aider / goose | BYOK 本地模型、undo/redo 整树快照、repo map 预算 → context-pack 预算内相关性打包（规则+地图+命中片段+省略清单） | 整树快照（含 shell 改动）、语义检索 |
+| Cline / Kilo Code / Zoo Code（Roo 继任）/ Continue（已停更） | 每步审批、检查点、模式分工、Memory Bank 持久上下文 → 确认制不变，handoff 汇总待确认提案防遗漏；停更项目不追 | MCP 市场、IDE 本体、云端 credits |
+| Cursor(Grok Build)/Copilot/Antigravity/Darce/T3 Code/Pi | diff 逐个审、风险评分审批、用量可见 → rewind 预览+打包 token 估算可见 | Tab 补全、云端 agent、真计费数据 |
+| Trae / Qoder CN / CodeBuddy / 文心快码 Comate / Kimi Code / CodeGeeX | 中文体验、Repo Wiki、SPEC 规范驱动先计划后写、多模型切换、跨会话记忆 → spec 脚手架（验收清单可勾选，--propose 只生成提案） | 设计稿转代码、云端账号/credits、生态绑定 |
+| Infinity / pcode / Mantra（worktree 专题） | 每会话隔离工作区、wrap-up 收尾清单（改动审计/状态核对/下一步）→ handoff 下一步清单 | 后台守护进程、多机远程会话 |
+落地：codecore/flow_a4.py（handoff/context-pack/spec/rewind）+ CLI 入口，
+独立测试 tests/test_flow_a4.py。诚实短板：相关性为命中计数近似非语义、
+SPEC 为离线规则脚手架非模型生成、handoff 的 git 只读核对不含未跟踪文件
+内容审查、rewind 只预览最近一次检查点（与现有 undo 范围一致）。
