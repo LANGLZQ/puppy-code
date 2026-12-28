@@ -9,6 +9,7 @@ from .core import Workspace, LLMConfig, save_config, VERSION
 from .team import Team, format_run
 from .harness import GUIDELINES, EndpointBook, SessionStore, guideline_prompt
 from .minimal import analyze_workspace, format_report
+from .insight import doctor, format_doctor, format_impact, format_secrets, impact, scan_secrets
 
 THEMES = {
     "light": {"bg": "#f4f8f5", "surface": "#ffffff", "text": "#22332a",
@@ -327,6 +328,19 @@ def build_app(root, ws=None):
                      ("准则库", lambda: show("中文编码准则库（自写）：\n"
                                              + guideline_prompt())),
                      ("测试端点", do_endpoint_test)]:
+        ttk.Button(row, text=text, command=fn).pack(side="left", padx=4)
+
+    # 分组六：影响面 / 健康检查 / 密钥扫描（v1.4）
+    g6 = ttk.LabelFrame(right, text="改前体检：影响面 / doctor / 密钥扫描（v1.4，只读）")
+    g6.pack(fill="x", pady=3)
+    row = ttk.Frame(g6); row.pack(fill="x", pady=3)
+    ttk.Label(row, text="目标", width=6).pack(side="left")
+    ttk.Entry(row, textvariable=query).pack(side="left", fill="x", expand=True)
+    for text, fn in [("影响面", lambda: show(format_impact(
+                        impact(state["ws"], query.get().strip())))),
+                     ("健康检查", lambda: show(format_doctor(doctor(state["ws"])))),
+                     ("密钥扫描", lambda: show(format_secrets(
+                        scan_secrets(state["ws"]))))]:
         ttk.Button(row, text=text, command=fn).pack(side="left", padx=4)
 
     refresh()

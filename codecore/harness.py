@@ -16,6 +16,7 @@ from dataclasses import dataclass, field, asdict
 from pathlib import Path
 
 from .core import (LLMConfig, NeedConfirm, SandboxError, VERSION,
+                   is_sensitive_path,
                    config_path, load_config, save_config)
 
 # ---------------------------------------------------------------- token 估算
@@ -101,6 +102,9 @@ class SessionStore:
         title = (title or "").strip() or "未命名会话"
         guideline_prompt(guidelines)  # 先校验准则名，错了不建会话
         ctx = [self.ws.rel(self.ws.resolve(p)) for p in context_files]  # 沙箱校验
+        bad = [x for x in ctx if is_sensitive_path(x)]
+        if bad:
+            raise ValueError(f"敏感文件不能进会话上下文（防发给模型）：{', '.join(bad)}")
         sid = hashlib.sha1(f"{title}{time.time()}".encode()).hexdigest()[:8]
         s = Session(sid, title, context_files=list(dict.fromkeys(ctx)),
                     guidelines=list(guidelines), endpoint=endpoint)
@@ -137,6 +141,8 @@ class SessionStore:
     def add_context(self, sid, path):
         s = self.get(sid)
         rel = self.ws.rel(self.ws.resolve(path))  # 穿越直接拒绝
+        if is_sensitive_path(rel):
+            raise ValueError(f"敏感文件不能进会话上下文（防发给模型）：{rel}")
         if rel not in s.context_files:
             s.context_files.append(rel)
         return self._update(s)
@@ -196,6 +202,9 @@ class SessionStore:
         msgs = [{"role": "system", "content": system}]
         ctx = []
         for rel in s.context_files[:10]:
+            if is_sensitive_path(rel):  # 旧会话里混入的敏感文件也拦截
+                ctx.append(f"--- {rel} ---（敏感文件已拦截，未发给模型）")
+                continue
             try:
                 ctx.append(f"--- {rel} ---\n" + self.ws.resolve(rel).read_text(
                     encoding="utf-8", errors="ignore")[:max_file_chars])
@@ -263,7 +272,11 @@ class SessionStore:
         ctx = []
         for p in raw.get("context_files", []):
             try:
-                ctx.append(self.ws.rel(self.ws.resolve(p)))
+                rel = self.ws.rel(self.ws.resolve(p))
+                if is_sensitive_path(rel):
+                    dropped.append(p)  # 敏感上下文导入时丢弃并报告
+                else:
+                    ctx.append(rel)
             except SandboxError:
                 dropped.append(p)
         guidelines = [g for g in raw.get("guidelines", []) if g in GUIDELINES]
@@ -434,6 +447,8 @@ class ToolHarness:
 
     # ---- 各工具实现（全部复用 Workspace 的沙箱/提案/白名单，不另开后门）----
     def _read_file(self, a):
+        if is_sensitive_path(a.get("path", "")):
+            raise SandboxError(f"敏感文件不经工具读取（防进模型上下文）：{a.get('path')}")
         return self.ws.read_file(a["path"], int(a.get("start", 1)),
                                  a.get("end") and int(a["end"]))
 

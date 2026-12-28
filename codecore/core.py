@@ -8,12 +8,12 @@ OpenAI 兼容端点 + 离线规则模式、会话记录。纯标准库，无广�
 - 没有配置模型端点时诚实提示，并提供离线规则模式（搜索/结构解释/计划草稿），
   绝不假装有 AI 在回答。
 """
-import difflib, hashlib, json, os, re, shlex, subprocess, time, urllib.request, urllib.error
+import difflib, fnmatch, hashlib, json, os, re, shlex, subprocess, time, urllib.request, urllib.error
 from collections import Counter
 from dataclasses import dataclass, field, asdict
 from pathlib import Path
 
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 IGNORE_DIRS = {".git", "__pycache__", "node_modules", ".venv", "venv", "dist", "build",
                ".idea", ".vscode", ".puppy-code", ".pytest_cache", "target", ".next"}
 TEXT_EXTS = {".py", ".js", ".ts", ".tsx", ".jsx", ".java", ".c", ".h", ".cpp", ".hpp", ".cs",
@@ -36,6 +36,19 @@ ALLOWED_CMDS = {
     "node": {"--version", "-v"}, "npm": {"test", "run"},
 }
 DANGEROUS = [";", "&", "|", ">", "<", "`", "$(", "\n", "&&", "||"]
+_SENSITIVE_NAMES = re.compile(
+    r"(?i)^(\.env(\..+)?|id_(rsa|dsa|ecdsa|ed25519)(\.pub)?|"
+    r"credentials?(\..+)?|secrets?(\..+)?|.*\.(pem|key|p12|pfx|keystore))$")
+_SENSITIVE_DIRS = {".ssh", ".aws", ".gnupg"}
+
+
+def is_sensitive_path(rel):
+    """敏感文件判定（.env/私钥/凭据）：不索引、不进模型上下文、不经工具读。
+    用户本人用 read 命令直读本地文件不受限（自己的文件自己看）。"""
+    parts = [x for x in str(rel).replace("\\", "/").split("/") if x not in ("", ".")]
+    if any(x in _SENSITIVE_DIRS for x in parts):
+        return True
+    return bool(parts) and bool(_SENSITIVE_NAMES.match(parts[-1]))
 
 
 class SandboxError(PermissionError):
@@ -134,15 +147,71 @@ class Workspace:
     def rel(self, p):
         return str(Path(p).resolve().relative_to(self.root)).replace(os.sep, "/")
 
+    # ---------- 忽略规则（.gitignore/.puppyignore 子集，v1.4） ----------
+    def _ignore_rules(self):
+        """读根目录 .gitignore + .puppyignore（学 Cursor .cursorignore/
+        gitignore 尊重习惯，自写子集）：支持注释、!取反、目录/、/锚定、
+        * 与 ** 通配、裸名匹配任意层级。嵌套目录的 .gitignore 不读（明说）。"""
+        rules = []
+        for name in (".gitignore", ".puppyignore"):
+            p = self.root / name
+            try:
+                if p.is_symlink() or not p.is_file():
+                    continue
+                lines = p.read_text(encoding="utf-8", errors="ignore").splitlines()
+            except OSError:
+                continue
+            for raw in lines:
+                line = raw.strip()
+                if not line or line.startswith("#"):
+                    continue
+                neg = line.startswith("!")
+                pat = line[1:].strip() if neg else line
+                if pat:
+                    rules.append((neg, pat))
+        return rules
+
+    def is_ignored(self, rel):
+        rel = str(rel).replace(os.sep, "/").strip("/")
+        if not rel:
+            return False
+        ignored = False
+        for neg, pat in self._ignore_rules():
+            p = pat.strip()
+            dir_only = p.endswith("/")
+            p = p.strip("/")
+            if not p:
+                continue
+            anchored = "/" in p
+            candidates = [rel] if anchored else \
+                ["/".join(rel.split("/")[i:]) for i in range(len(rel.split("/")))]
+            hit = False
+            for cand in candidates:
+                if fnmatch.fnmatch(cand, p) or fnmatch.fnmatch(cand, p + "/**") \
+                        or cand == p or cand.startswith(p + "/"):
+                    hit = True
+                    break
+                if not dir_only and fnmatch.fnmatch(Path(cand).name, p):
+                    hit = True
+                    break
+            if hit:
+                ignored = not neg
+        return ignored
+
     # ---------- 索引 / 文件树 ----------
     def index(self, refresh=False):
         if self._index is not None and not refresh:
             return self._index
         files = []
         for dirpath, dirs, names in os.walk(self.root):
-            dirs[:] = [d for d in dirs if d not in IGNORE_DIRS and not d.startswith(".git")]
+            base = Path(dirpath)
+            dirs[:] = [d for d in dirs if d not in IGNORE_DIRS
+                       and not d.startswith(".git")
+                       and not self.is_ignored(self.rel(base / d))]
             for name in sorted(names):
                 p = Path(dirpath) / name
+                if is_sensitive_path(self.rel(p)) or self.is_ignored(self.rel(p)):
+                    continue  # 敏感/被忽略文件不进索引，也就不进搜索与模型上下文
                 if p.suffix.lower() not in TEXT_EXTS and name not in ("README", "LICENSE", "Makefile"):
                     continue
                 try:
@@ -151,7 +220,7 @@ class Workspace:
                     text = p.read_text(encoding="utf-8", errors="strict")
                 except (OSError, UnicodeDecodeError):
                     continue
-                files.append(FileInfo(self.rel(p), p.stat().st_size, text.count("\n") + 1,
+                files.append(FileInfo(self.rel(p), p.stat().st_size, len(text.splitlines()),
                                       LANG.get(p.suffix.lower(), "文本"),
                                       SYMBOL_RE.findall(text)[:50]))
         self._index = files
@@ -167,7 +236,8 @@ class Workspace:
                 entries = sorted(d.iterdir(), key=lambda x: (x.is_file(), x.name.lower()))
             except OSError:
                 return
-            entries = [e for e in entries if e.name not in IGNORE_DIRS]
+            entries = [e for e in entries if e.name not in IGNORE_DIRS
+                           and not self.is_ignored(self.rel(e))]
             for i, e in enumerate(entries):
                 last = i == len(entries) - 1
                 lines.append(prefix + ("└── " if last else "├── ") + e.name + ("/" if e.is_dir() else ""))
@@ -180,7 +250,10 @@ class Workspace:
     def search(self, query, regex=False, limit=100):
         if not query:
             return []
-        pat = re.compile(query if regex else re.escape(query), re.I)
+        try:
+            pat = re.compile(query if regex else re.escape(query), re.I)
+        except re.error as e:
+            raise ValueError(f"正则不合法：{e}（不用正则可去掉 --regex）") from e
         hits = []
         for f in self.index():
             try:
@@ -268,6 +341,8 @@ class Workspace:
             json.dumps([asdict(x) for x in props], ensure_ascii=False, indent=2), encoding="utf-8")
 
     def propose_replace(self, rel, search, replace, reason=""):
+        if search == replace:
+            raise ValueError("替换前后内容相同，无需生成提案")
         p = self.resolve(rel)
         old = p.read_text(encoding="utf-8") if p.exists() else ""
         if search not in old:
@@ -279,6 +354,8 @@ class Workspace:
     def propose_write(self, rel, content, reason=""):
         p = self.resolve(rel)
         old = p.read_text(encoding="utf-8") if p.exists() else ""
+        if old == content:
+            raise ValueError("新内容与现有文件相同，无需生成提案")
         return self._add_proposal(rel, old, content, reason)
 
     def _add_proposal(self, rel, old, new, reason):
@@ -490,6 +567,11 @@ class Workspace:
         allowed_sub = ALLOWED_CMDS[prog]
         if allowed_sub is not None and (len(parts) < 2 or parts[1] not in allowed_sub):
             raise SandboxError(f"{prog} 只允许子命令：{', '.join(sorted(allowed_sub))}")
+        if prog in ("python", "python3", "py") and "-m" in parts:
+            mod = parts[parts.index("-m") + 1] if parts.index("-m") + 1 < len(parts) else ""
+            if mod in ("pip", "ensurepip", "venv"):
+                raise SandboxError(f"python -m {mod} 安装/建环境已拒绝；"
+                                   "依赖安装请你自己在终端确认执行")
         if prog in ("python", "python3", "py") and "-c" in parts:
             raise SandboxError("python -c 任意代码已拒绝；请把代码写成文件再跑，或用 -m unittest 等")
         return parts
@@ -525,7 +607,11 @@ class Workspace:
             ctx.append("--- 项目规则（用户仓库自带，须遵守） ---\n" + rules_text)
         ctx.append("--- 仓库地图（按引用热度） ---\n"
                    + self.repo_map(2000, focus=question))
+        blocked = []
         for rel in list(context_files)[:5]:
+            if is_sensitive_path(rel):
+                blocked.append(rel)  # .env/私钥绝不发给模型
+                continue
             try:
                 ctx.append(f"--- {rel} ---\n" + self.resolve(rel).read_text(
                     encoding="utf-8", errors="ignore")[:6000])
@@ -541,6 +627,8 @@ class Workspace:
              "=======\n新文\n>>>>>>> REPLACE\n提案会被生成 diff 等用户确认，不会直接写入。"},
             {"role": "user", "content": "\n".join(ctx) + f"\n\n问题：{question}"}]
         text = self._chat(messages)
+        if blocked:
+            text += ("\n\n⛔ 敏感文件已拦截、未发给模型：" + ", ".join(blocked))
         props = self.parse_edit_blocks(text)
         if props:
             text += "\n\n已生成编辑提案（未写入，看 diff 后确认应用）：\n" + "\n".join(

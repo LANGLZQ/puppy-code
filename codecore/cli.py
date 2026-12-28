@@ -4,6 +4,7 @@ from .core import Workspace, LLMConfig, load_config, save_config, NeedConfirm, S
 from .team import Team, format_run, review_proposal
 from .harness import GUIDELINES, EndpointBook, SessionStore, ToolHarness, guideline_prompt
 from .minimal import analyze_workspace, format_report
+from .insight import doctor, format_doctor, format_impact, format_secrets, impact, scan_secrets
 
 
 def _ws(args):
@@ -109,6 +110,22 @@ def main(argv=None):
     sub.add_parser("context", help="项目上下文：git状态/文件树/语言统计（v1.3）")
     s = sub.add_parser("suggest", help="自然语言→命令建议（--yes 确认后才执行）")
     s.add_argument("text"); s.add_argument("--yes", action="store_true")
+    s = sub.add_parser("impact", help="影响面：改符号/文件前看直接+间接引用与相关测试")
+    s.add_argument("target", help="符号名或文件路径")
+    sub.add_parser("doctor", help="健康检查：索引/忽略/规则/端点/提案/密钥（只读）")
+    sub.add_parser("secrets", help="密钥扫描：疑似硬编码密钥位置（只报掩码）")
+    sub.add_parser("doctor-e5", help="环境/仓库自检：语法/规则/测试/疑似密钥位置（E5，只读）")
+    s = sub.add_parser("verify", help="验证反馈环：受影响测试定位+确认后真跑+失败摘录（E5）")
+    s.add_argument("--changed", default="", help="逗号分隔改动文件，空=全部测试")
+    s.add_argument("--yes", action="store_true"); s.add_argument("--timeout", type=int, default=120)
+    # 助手四本轮（2026-12-23，不升版）：交接/上下文包/SPEC/回滚预览（只读）
+    sub.add_parser("handoff", help="交接报告：git/待确认提案/最近活动/下一步（只读）")
+    s = sub.add_parser("context-pack", help="上下文打包：预算内按相关性拼规则+地图+命中片段（只读）")
+    s.add_argument("query"); s.add_argument("--budget", type=int, default=6000)
+    s = sub.add_parser("spec", help="SPEC 脚手架：目标→验收清单（--propose 只生成提案不落盘）")
+    s.add_argument("goal"); s.add_argument("--propose", action="store_true")
+    s.add_argument("--path", default="SPEC-puppy.md")
+    sub.add_parser("rewind", help="回滚预览：看 undo 会恢复什么（只读不写）")
     args = p.parse_args(argv)
     try:
         if args.cmd == "gui":
@@ -346,6 +363,54 @@ def main(argv=None):
                     return 2
                 book.remove(args.name, confirmed=True)
                 print(f"已删除端点档案 {args.name}")
+        elif args.cmd == "doctor-e5":
+            from .verify_e5 import doctor as _doctor
+            r = _doctor(ws.root)
+            for c in r["checks"]:
+                print(f"{'✅' if c['ok'] else '⚠️'} {c['name']}: {c['detail']}")
+            for e in r["syntax_errors"]:
+                print(f"  语法错误 {e['path']}:{e['line']} {e['message']}")
+            for loc in r["secret_locations"]:
+                print(f"  疑似密钥 {loc['path']}:{loc['line']}（内容不回显，请核查）")
+            print(f"文件 {r['file_count']}，Python {r['py_count']}，测试 {r['test_count']}，健康:{r['healthy']}")
+        elif args.cmd == "verify":
+            from .verify_e5 import run_verification, verification_plan
+            changed = [x.strip() for x in args.changed.split(",") if x.strip()]
+            plan = verification_plan(ws.root, changed)
+            print("受影响测试（启发式近似）:", "、".join(plan["impact"]["tests"]) or "无")
+            print("理由:", plan["impact"]["reason"])
+            if not args.yes:
+                print("未加 --yes，只看计划不真跑；确认后加 --yes 执行:", " ".join(plan["commands"][0]) if plan["commands"] else "")
+            else:
+                r = run_verification(ws.root, changed, confirmed=True, timeout=args.timeout)
+                print(f"{'✅ 验证通过' if r['ok'] else '❌ 验证未过'}：跑了 {r['tests_ran']} 个测试，{r['elapsed_sec']}s")
+                print(r["feedback_for_model"])
+                if not r["ok"]:
+                    return 1
+        elif args.cmd == "impact":
+            print(format_impact(impact(ws, args.target)))
+        elif args.cmd == "doctor":
+            health = doctor(ws); print(format_doctor(health))
+            return 1 if health["summary"]["fail"] else 0
+        elif args.cmd == "secrets":
+            findings = scan_secrets(ws); print(format_secrets(findings))
+            return 1 if any(f["level"] == "高风险" for f in findings) else 0
+        elif args.cmd == "handoff":
+            from .flow_a4 import handoff
+            print(handoff(ws))
+        elif args.cmd == "context-pack":
+            from .flow_a4 import context_pack
+            print(context_pack(ws, args.query, args.budget))
+        elif args.cmd == "spec":
+            from .flow_a4 import spec_scaffold
+            text = spec_scaffold(ws, args.goal)
+            print(text)
+            if args.propose:
+                prop = ws.propose_write(args.path, text + "\n", "SPEC 脚手架")
+                print(f"\n提案 {prop.id}（未写入）→ {prop.path}；看 diff 后 apply {prop.id} --yes")
+        elif args.cmd == "rewind":
+            from .flow_a4 import rewind_preview
+            print(rewind_preview(ws))
         elif args.cmd == "history":
             rows = ws.history()
             print("\n".join(f"{r['t']} [{r['kind']}] {r['detail']}" for r in rows) or "暂无会话记录")
