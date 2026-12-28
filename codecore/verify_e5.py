@@ -17,6 +17,12 @@ _RULE_FILES = ["AGENTS.md", "CLAUDE.md", "CONVENTIONS.md",
                ".github/muse-instructions.md"]
 
 
+def _rel(root, p):
+    """相对路径一律 / 分隔展示：Windows 上 str(Path) 是反斜杠，
+    对外口径（tests 清单/报告）须三平台一致。"""
+    return p.relative_to(root).as_posix()
+
+
 def _walk(root):
     root = Path(root).resolve()
     for p in sorted(root.rglob("*")):
@@ -39,7 +45,7 @@ def syntax_errors(root, paths=None):
             ast.parse(p.read_text(encoding="utf-8", errors="replace"),
                       filename=str(p))
         except SyntaxError as e:
-            errors.append({"path": str(p.relative_to(root)) if root in p.parents else str(p),
+            errors.append({"path": _rel(root, p) if root in p.parents else str(p),
                            "line": e.lineno or 0, "message": e.msg})
     return errors
 
@@ -54,7 +60,7 @@ def doctor(root):
     test_files = [p for p in files if p.name.startswith("test_") and p.suffix == ".py"]
     secrets, large = [], []
     for p in files:
-        rel = str(p.relative_to(root))
+        rel = _rel(root, p)
         if p.stat().st_size > 1024 * 1024:
             large.append({"path": rel, "bytes": p.stat().st_size})
         if not p.name.startswith("test_") and p.suffix in (".py", ".js", ".ts", ".json", ".md", ".txt", ".toml", ".yaml", ".yml") \
@@ -95,23 +101,23 @@ def impacted_tests(root, changed):
     tests = [p for p in _walk(root)
              if p.name.startswith("test_") and p.suffix == ".py"]
     if not changed:
-        return {"tests": [str(p.relative_to(root)) for p in tests],
+        return {"tests": [_rel(root, p) for p in tests],
                 "reason": "未指定改动文件，建议跑全部测试", "approximate": True}
     picked, reasons = {}, []
     for rel in changed:
         stem = Path(rel).stem
         if Path(rel).name.startswith("test_"):
-            picked[rel] = "改动本身就是测试文件"; continue
+            picked[str(rel).replace("\\", "/")] = "改动本身就是测试文件"; continue
         hit = False
         for t in tests:
-            trel = str(t.relative_to(root))
+            trel = _rel(root, t)
             if stem and (stem in t.stem or
                          stem in t.read_text(encoding="utf-8", errors="ignore")):
                 picked[trel] = f"测试名/内容引用了 {stem}"; hit = True
         if not hit:
             reasons.append(f"{rel} 未定位到对应测试")
     if not picked:
-        return {"tests": [str(p.relative_to(root)) for p in tests],
+        return {"tests": [_rel(root, p) for p in tests],
                 "reason": "；".join(reasons) + "，兜底跑全部测试",
                 "approximate": True}
     return {"tests": sorted(picked), "reason": "；".join(
